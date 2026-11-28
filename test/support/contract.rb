@@ -110,7 +110,10 @@ module Contract
     return {} if schema.nil?
 
     s = resolve(schema)
-    return example(s["allOf"][0], full: full) if s.fetch("allOf", []).size == 1
+    unless s.fetch("allOf", []).empty?
+      parts = s["allOf"].map { |part| example(part, full: full) }
+      return parts.all?(Hash) ? parts.reduce({}, :merge) : parts.first
+    end
     return {} if (%w[type enum anyOf oneOf properties] & s.keys).empty?
 
     if s["anyOf"] || s["oneOf"]
@@ -259,6 +262,8 @@ module Contract
       if content_type&.start_with?("multipart/")
         record.parts = Contract.parse_multipart(request.body, content_type)
         record.body = record.parts.to_h { |p| [p.name, p.data.dup.force_encoding(Encoding::UTF_8).scrub] }
+      elsif content_type&.start_with?("message/")
+        record.body = request.body.dup
       elsif request.body
         record.body = JSON.parse(request.body)
       end
@@ -280,7 +285,11 @@ module Contract
         raise Minitest::Assertion, "#{where}: sends an API key where none is taken"
       end
       op.params("path").each do |p|
-        Contract.validate!(record.path_params.fetch(p["name"]), p.fetch("schema", {}), "#{where} path #{p["name"]}")
+        schema = p.fetch("schema", {})
+        value = record.path_params.fetch(p["name"])
+        # A path carries text: an integer parameter is the digits it is written with.
+        value = Integer(value, 10) if Contract.resolve(schema)["type"] == "integer" && value.match?(/\A\d+\z/)
+        Contract.validate!(value, schema, "#{where} path #{p["name"]}")
       end
       known = op.params("query").to_h { |p| [p["name"], p] }
       record.query.each do |name, values|
@@ -315,6 +324,10 @@ module Contract
         raise Minitest::Assertion, "#{where}: sends a body the operation does not take" unless record.body.nil?
       elsif record.body.nil?
         raise Minitest::Assertion, "#{where}: no body" if body["required"]
+      elsif media.start_with?("message/")
+        unless record.header("content-type") == media
+          raise Minitest::Assertion, "#{where}: the body is not #{media}"
+        end
       else
         Contract.validate!(record.body, schema, "#{where} body")
       end

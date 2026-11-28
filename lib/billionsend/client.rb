@@ -68,11 +68,14 @@ module BillionSend
     # +body+ is sent as JSON. +form+ is sent as multipart/form-data instead (see
     # {Multipart}): the fields named in +files+ and values that answer +read+ are
     # files. An upload is not repeated after a 5xx or a lost answer unless it
-    # carries an idempotency key.
-    def request(method, path, query: nil, headers: nil, body: nil, form: nil, files: [], idempotency_key: nil,
-                auto_idempotency_key: false, auth: true, extra_headers: nil, timeout: nil)
-      content_type = body.nil? ? nil : "application/json"
+    # carries an idempotency key. +raw+ is sent as it is, as +content_type+ (the
+    # RFC 5322 message of +inboxes.messages.import+), and is not repeated either.
+    def request(method, path, query: nil, headers: nil, body: nil, form: nil, files: [], raw: nil,
+                content_type: nil, idempotency_key: nil, auto_idempotency_key: false, auth: true,
+                extra_headers: nil, timeout: nil)
+      content_type = "application/json" if raw.nil? && !body.nil?
       payload = body.nil? ? nil : JSON.generate(body)
+      payload = raw.respond_to?(:read) ? raw.read.to_s : raw.to_s unless raw.nil?
       content_type, payload = Multipart.encode(form, files: files) unless form.nil?
       all_headers = build_headers(auth: auth, content_type: content_type, idempotency_key: idempotency_key,
                                   headers: headers, extra_headers: extra_headers)
@@ -93,7 +96,7 @@ module BillionSend
         rescue APIConnectionError => e
           error = e
         end
-        delay = retry_delay(attempt, error, method: method, keyed: keyed, upload: !form.nil?)
+        delay = retry_delay(attempt, error, method: method, keyed: keyed, upload: !form.nil? || !raw.nil?)
         raise error if delay.nil?
 
         @sleeper.call(delay)

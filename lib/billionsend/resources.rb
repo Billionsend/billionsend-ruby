@@ -18,6 +18,11 @@ module BillionSend
 
     # Operations on agent.
     class Agent < Base
+      # @return [AgentBilling]
+      def billing
+        @billing ||= AgentBilling.new(@client)
+      end
+
       # Sign up as an agent.
       #
       # BillionSend extension, no API key needed. Creates an account for an agent without a person
@@ -73,6 +78,98 @@ module BillionSend
         @client.request(
           "POST",
           "/agent/claim-email",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on agent billing.
+    class AgentBilling < Base
+      # Get the account's plan and what it owes.
+      #
+      # BillionSend extension, for an account an agent signed up for and nobody has claimed. The
+      # plan it has, the plans it can buy and their prices, the invoice that is due (pay it with
+      # `POST /agent/billing/invoice`; the plan is canceled 3 days after its due date if it is still
+      # unpaid) and the latest payments. A claimed account answers 409 `already_claimed`: it pays in
+      # the dashboard.
+      #
+      # +GET /agent/billing+
+      #
+      # @return [Hash] the parsed JSON answer
+      def get(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/agent/billing",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Buy a plan.
+      #
+      # BillionSend extension, for an unclaimed account. Buys the plan at the price `GET
+      # /agent/billing` lists; once it is applied the account takes the plan's limits and sends from
+      # its shared-domain inbox, with no checkout page and no person (a stablecoin payment needs no
+      # one at all). The plan is billed by invoice: each period's invoice is due 7 days after it
+      # opens, and `POST /agent/billing/invoice` pays it. Overage is off, so sending stops at the
+      # plan's included volume. The payment is a machine payment (https://mpp.dev): without a
+      # credential the answer is HTTP 402 with a `WWW-Authenticate: Payment` challenge; pay it (a
+      # card through Stripe's Link wallet, or a stablecoin) and repeat the request with the
+      # credential in the `Payment-Authorization` header (the `Authorization` header stays your API
+      # key). A card payment needs a person to approve it in the Link wallet; a stablecoin payment
+      # needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+      #
+      # +POST /agent/billing/plan+
+      #
+      # @return [Hash] the parsed JSON answer
+      def subscribe(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/agent/billing/plan",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Pay the invoice that is due.
+      #
+      # BillionSend extension, for an unclaimed account. Pays the oldest open invoice of the plan
+      # (`payment_due` in `GET /agent/billing`) for exactly what it still owes. An invoice left
+      # unpaid 3 days past its due date cancels the plan. The payment is a machine payment
+      # (https://mpp.dev): without a credential the answer is HTTP 402 with a `WWW-Authenticate:
+      # Payment` challenge; pay it (a card through Stripe's Link wallet, or a stablecoin) and repeat
+      # the request with the credential in the `Payment-Authorization` header (the `Authorization`
+      # header stays your API key). A card payment needs a person to approve it in the Link wallet;
+      # a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by
+      # request elsewhere).
+      #
+      # +POST /agent/billing/invoice+
+      #
+      # @return [Hash] the parsed JSON answer
+      def pay_invoice(extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/agent/billing/invoice",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # End the plan when the paid period ends.
+      #
+      # BillionSend extension, for an unclaimed account. Ends the plan when the period already paid
+      # for ends; nothing is refunded and nothing stops before then. `cancel: false` takes it back.
+      #
+      # +POST /agent/billing/cancel+
+      #
+      # @return [Hash] the parsed JSON answer
+      def cancel(params = nil, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/agent/billing/cancel",
+          body: params,
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -553,6 +650,279 @@ module BillionSend
         @client.request(
           "POST",
           "/automations/#{Client.encode_path(id)}/runs/#{Client.encode_path(run_id)}/cancel",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Retry a run that failed on our side.
+      #
+      # BillionSend extension. Retries one run that failed with an internal error: it goes on from
+      # where it stood and the steps it finished are not run again. A run that failed for any other
+      # reason, or is not failed, answers 409.
+      #
+      # +POST /automations/{id}/runs/{run_id}/retry+
+      #
+      # @return [Hash] the parsed JSON answer
+      def retry(id, run_id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/automations/#{Client.encode_path(id)}/runs/#{Client.encode_path(run_id)}/retry",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Retry every run that failed on our side.
+      #
+      # BillionSend extension. Retries every run of the automation that failed with an internal
+      # error within the last `days` (all of them without it), each from where it stood.
+      #
+      # +POST /automations/{id}/runs/retry-failed+
+      #
+      # @return [Hash] the parsed JSON answer
+      def retry_failed(id, params = nil, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/automations/#{Client.encode_path(id)}/runs/retry-failed",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing.
+    class Billing < Base
+      # @return [BillingAddons]
+      def addons
+        @addons ||= BillingAddons.new(@client)
+      end
+
+      # @return [BillingInvoices]
+      def invoices
+        @invoices ||= BillingInvoices.new(@client)
+      end
+
+      # @return [BillingOverage]
+      def overage
+        @overage ||= BillingOverage.new(@client)
+      end
+
+      # @return [BillingPlan]
+      def plan
+        @plan ||= BillingPlan.new(@client)
+      end
+
+      # @return [BillingPlans]
+      def plans
+        @plans ||= BillingPlans.new(@client)
+      end
+
+      # @return [BillingPortal]
+      def portal
+        @portal ||= BillingPortal.new(@client)
+      end
+
+      # @return [BillingSubscription]
+      def subscription
+        @subscription ||= BillingSubscription.new(@client)
+      end
+
+      # Get the plan and billing period.
+      #
+      # The team's plan, how it bills, the period it renews at, a scheduled move or cancellation,
+      # and whether overage is on.
+      #
+      # +GET /billing+
+      #
+      # @return [Hash] the parsed JSON answer
+      def get(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/billing",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing addons.
+    class BillingAddons < Base
+      # Set the number of add-on packs.
+      #
+      # Sets how many units of one add-on the subscription holds: packs of ten sending domains
+      # (`domains`), packs of ten inboxes (`inboxes`), or single dedicated IPs (`dedicated_ips`,
+      # Scale plan only, at most 10); 0 removes them. More is charged at once, prorated, and applies
+      # when paid (`payment_required` hands back the invoice page when the bank declines); fewer
+      # applies at once. Needs a live subscription and the owner or admin role; buying waits out a
+      # hold, like moving up a plan.
+      #
+      # +PUT /billing/addons+
+      #
+      # @return [Hash] the parsed JSON answer
+      def set(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PUT",
+          "/billing/addons",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing invoices.
+    class BillingInvoices < Base
+      # List invoices.
+      #
+      # The team's invoices, newest first, with the hosted page and the PDF of each. Needs the owner
+      # or admin role.
+      #
+      # +GET /billing/invoices+
+      #
+      # @return [Hash] the parsed JSON answer
+      def list(limit: nil, after: nil, extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/billing/invoices",
+          query: { "limit" => limit, "after" => after },
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Every item of +list+, as an Enumerator that fetches pages as it goes. Walks in the list's
+      # own order, from +after+ (or the first page) on.
+      #
+      # @return [Enumerator<Hash>]
+      def list_all(limit: nil, after: nil, extra_headers: nil, timeout: nil)
+        Pagination.each_item(after: after, before: nil) do |page_after, page_before|
+          @client.request(
+            "GET",
+            "/billing/invoices",
+            query: { "limit" => limit, "after" => page_after },
+            extra_headers: extra_headers,
+            timeout: timeout
+          )
+        end
+      end
+    end
+
+    # Operations on billing overage.
+    class BillingOverage < Base
+      # Switch overage on or off.
+      #
+      # Overage bills the emails sent past the plan's included volume instead of refusing them. It
+      # needs a live monthly subscription. Needs the owner or admin role.
+      #
+      # +PUT /billing/overage+
+      #
+      # @return [Hash] the parsed JSON answer
+      def set(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PUT",
+          "/billing/overage",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing plan.
+    class BillingPlan < Base
+      # Change the plan.
+      #
+      # Moves the team to another plan or billing interval. With no live subscription the answer is
+      # a Checkout page to pay at (`checkout_required`); with one, a move up is charged at once and
+      # applies when paid, and a move down applies when the paid period ends. Needs the owner or
+      # admin role.
+      #
+      # +POST /billing/plan+
+      #
+      # @return [Hash] the parsed JSON answer
+      def change(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/billing/plan",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing plans.
+    class BillingPlans < Base
+      # List the plans.
+      #
+      # The plans a team can be on, cheapest first, with what each includes and costs.
+      #
+      # +GET /billing/plans+
+      #
+      # @return [Hash] the parsed JSON answer
+      def list(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/billing/plans",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing portal.
+    class BillingPortal < Base
+      # Open the billing portal.
+      #
+      # A short-lived link to Stripe's customer portal, where the card and the billing details
+      # change. Needs the owner or admin role.
+      #
+      # +POST /billing/portal+
+      #
+      # @return [Hash] the parsed JSON answer
+      def create(extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/billing/portal",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on billing subscription.
+    class BillingSubscription < Base
+      # Cancel at the end of the period.
+      #
+      # Ends the subscription when its last paid period ends; the plan stays until then. Needs the
+      # owner or admin role.
+      #
+      # +POST /billing/cancel+
+      #
+      # @return [Hash] the parsed JSON answer
+      def cancel(extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/billing/cancel",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Take a cancellation back.
+      #
+      # Takes a scheduled cancellation back: the subscription keeps renewing. Needs the owner or
+      # admin role.
+      #
+      # +POST /billing/resume+
+      #
+      # @return [Hash] the parsed JSON answer
+      def resume(extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/billing/resume",
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -1040,6 +1410,78 @@ module BillionSend
           timeout: timeout
         )
       end
+
+      # Pause a sending broadcast.
+      #
+      # BillionSend extension. Stops a broadcast that is sending: rows not yet handed to SES wait,
+      # and `POST /broadcasts/{id}/resume` goes on. A broadcast that is not sending answers 400.
+      #
+      # +POST /broadcasts/{id}/pause+
+      #
+      # @return [Hash] the parsed JSON answer
+      def pause(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/broadcasts/#{Client.encode_path(id)}/pause",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Resume a paused broadcast.
+      #
+      # BillionSend extension. Goes on with a broadcast the team paused or the bounce check stopped
+      # (which also lets go what a failed first-send review held). A pause BillionSend set is lifted
+      # only by BillionSend.
+      #
+      # +POST /broadcasts/{id}/resume+
+      #
+      # @return [Hash] the parsed JSON answer
+      def resume(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/broadcasts/#{Client.encode_path(id)}/resume",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Withdraw a schedule.
+      #
+      # BillionSend extension. Turns a scheduled broadcast back into a draft to edit it, and deletes
+      # the job that was waiting for its time. Only while its time has not come; a broadcast of a
+      # group changes only through its group.
+      #
+      # +POST /broadcasts/{id}/unschedule+
+      #
+      # @return [Hash] the parsed JSON answer
+      def unschedule(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/broadcasts/#{Client.encode_path(id)}/unschedule",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Send a test of a broadcast.
+      #
+      # BillionSend extension. Sends the broadcast's current content, rendered the way the fan-out
+      # renders it (merge fields, preheader, the default unsubscribe footer), to the person behind
+      # the key or token, with the subject marked as a test. A real email through the plan's quota;
+      # a team may send ten tests an hour.
+      #
+      # +POST /broadcasts/{id}/test+
+      #
+      # @return [Hash] the parsed JSON answer
+      def test(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/broadcasts/#{Client.encode_path(id)}/test",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
     end
 
     # Operations on contact properties.
@@ -1157,6 +1599,11 @@ module BillionSend
       # @return [ContactsTopics]
       def topics
         @topics ||= ContactsTopics.new(@client)
+      end
+
+      # @return [ContactsUnreachable]
+      def unreachable
+        @unreachable ||= ContactsUnreachable.new(@client)
       end
 
       # Create a contact.
@@ -1564,6 +2011,30 @@ module BillionSend
       end
     end
 
+    # Operations on contacts unreachable.
+    class ContactsUnreachable < Base
+      # Delete the contacts your mail never reaches.
+      #
+      # Deletes every contact that is unsubscribed from the whole team or covered by a suppression
+      # (a hard bounce, a complaint, a manual or invalid-address entry, or an entry for its domain),
+      # as a background job in batches. The opt-outs and suppressions stay, so importing the same
+      # addresses again is blocked the same; it makes room under the plan's contact limit. A contact
+      # that opted out of one sending domain only still receives mail from your other domains and is
+      # kept. `pending` says whether batches are left to finish in the background.
+      #
+      # +POST /contacts/unreachable/delete+
+      #
+      # @return [Hash] the parsed JSON answer
+      def remove(extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/contacts/unreachable/delete",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
     # Operations on deliverability.
     class Deliverability < Base
       # Get deliverability.
@@ -1589,6 +2060,11 @@ module BillionSend
       # @return [DomainsClaims]
       def claims
         @claims ||= DomainsClaims.new(@client)
+      end
+
+      # @return [DomainsForge]
+      def forge
+        @forge ||= DomainsForge.new(@client)
       end
 
       # @return [DomainsUnsubscribePage]
@@ -1689,7 +2165,32 @@ module BillionSend
         )
       end
 
+      # Set up the domain's DNS in one step.
+      #
+      # BillionSend extension: finds the DNS provider the domain's zone is on (Domain Connect) and,
+      # when it applies BillionSend's records, returns the link to its confirmation page; the
+      # provider writes the DKIM, MAIL FROM and, when the domain receives, MX records once the
+      # person confirms there. When it can't (the provider offers no Domain Connect, hasn't taken
+      # BillionSend's template, or can't be reached), supported is false and the records of GET
+      # /domains/{id} are added by hand as before. Nothing is written by this call, and DMARC is
+      # never part of it.
+      #
+      # +GET /domains/{id}/connect+
+      #
+      # @return [Hash] the parsed JSON answer
+      def connect(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/domains/#{Client.encode_path(id)}/connect",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
       # Verify a domain.
+      #
+      # The body is optional. `{ "scope": ["forge"] }` asks to check only the Forge records; no
+      # domain has Forge enabled, so it answers 409 forge_not_enabled.
       #
       # +POST /domains/{id}/verify+
       #
@@ -1759,6 +2260,28 @@ module BillionSend
         @client.request(
           "POST",
           "/domains/#{Client.encode_path(id)}/claim/verify",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on domains forge.
+    class DomainsForge < Base
+      # Enable Forge on a domain.
+      #
+      # The body `{ custom_return_path }` is optional. Forge would move a domain's sending and
+      # receiving onto a separate mail infrastructure; BillionSend sends through SES and receives on
+      # its own mail servers, so there is nothing to move a domain onto and this always answers 422
+      # forge_unavailable.
+      #
+      # +POST /domains/{id}/forge+
+      #
+      # @return [Hash] the parsed JSON answer
+      def enable(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/domains/#{Client.encode_path(id)}/forge",
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -2309,6 +2832,8 @@ module BillionSend
         before: nil,
         wait: nil,
         since: nil,
+        start_date: nil,
+        end_date: nil,
         inbox_id: nil,
         to: nil,
         from: nil,
@@ -2328,6 +2853,8 @@ module BillionSend
             "before" => before,
             "wait" => wait,
             "since" => since,
+            "start_date" => start_date,
+            "end_date" => end_date,
             "inbox_id" => inbox_id,
             "to" => to,
             "from" => from,
@@ -2351,6 +2878,8 @@ module BillionSend
         before: nil,
         wait: nil,
         since: nil,
+        start_date: nil,
+        end_date: nil,
         inbox_id: nil,
         to: nil,
         from: nil,
@@ -2371,6 +2900,8 @@ module BillionSend
               "before" => page_before,
               "wait" => wait,
               "since" => since,
+              "start_date" => start_date,
+              "end_date" => end_date,
               "inbox_id" => inbox_id,
               "to" => to,
               "from" => from,
@@ -2503,6 +3034,11 @@ module BillionSend
 
     # Operations on events.
     class Events < Base
+      # @return [EventsInbox]
+      def inbox
+        @inbox ||= EventsInbox.new(@client)
+      end
+
       # Create an event.
       #
       # Defines a custom event: its name and, optionally, a payload schema (a flat map from key to
@@ -2637,6 +3173,83 @@ module BillionSend
       end
     end
 
+    # Operations on events inbox.
+    class EventsInbox < Base
+      # Replay one event the matcher gave up on.
+      #
+      # BillionSend extension. Sends one dead or dropped event of the automation event inbox back to
+      # the matcher, which starts or wakes the runs that listen for it. Any other event answers 409.
+      #
+      # +POST /events/inbox/{id}/replay+
+      #
+      # @return [Hash] the parsed JSON answer
+      def replay(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/events/inbox/#{Client.encode_path(id)}/replay",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Replay every dead event.
+      #
+      # BillionSend extension. Sends every dead event of the last 14 days (the inbox's window) back
+      # to the matcher.
+      #
+      # +POST /events/inbox/replay-dead+
+      #
+      # @return [Hash] the parsed JSON answer
+      def replay_dead(extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/events/inbox/replay-dead",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on exports.
+    class Exports < Base
+      # Create an export.
+      #
+      # Asks for one of the dashboard's CSV exports (contacts, opt-outs, suppressions, emails, logs,
+      # domains, API keys, automations, broadcast recipients, the audit log). The answer carries the
+      # link that downloads it for an hour; the file is read from the live data when the link is
+      # opened. Which resources a key may export follows the dashboard's roles. A team may have 20
+      # exports open at once.
+      #
+      # +POST /exports+
+      #
+      # @return [Hash] the parsed JSON answer
+      def create(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/exports",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Get an export.
+      #
+      # The export's state and, while it is ready, the link that downloads it.
+      #
+      # +GET /exports/{id}+
+      #
+      # @return [Hash] the parsed JSON answer
+      def get(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/exports/#{Client.encode_path(id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
     # Operations on inboxes.
     class Inboxes < Base
       # @return [InboxesAgent]
@@ -2659,9 +3272,24 @@ module BillionSend
         @events ||= InboxesEvents.new(@client)
       end
 
+      # @return [InboxesFilters]
+      def filters
+        @filters ||= InboxesFilters.new(@client)
+      end
+
+      # @return [InboxesForwardAddresses]
+      def forward_addresses
+        @forward_addresses ||= InboxesForwardAddresses.new(@client)
+      end
+
       # @return [InboxesLabels]
       def labels
         @labels ||= InboxesLabels.new(@client)
+      end
+
+      # @return [InboxesMessages]
+      def messages
+        @messages ||= InboxesMessages.new(@client)
       end
 
       # @return [InboxesQuarantine]
@@ -2677,6 +3305,11 @@ module BillionSend
       # @return [InboxesThreads]
       def threads
         @threads ||= InboxesThreads.new(@client)
+      end
+
+      # @return [InboxesWebhook]
+      def webhook
+        @webhook ||= InboxesWebhook.new(@client)
       end
 
       # Create an inbox.
@@ -2758,9 +3391,10 @@ module BillionSend
 
       # Update an inbox.
       #
-      # Its name or from_name; BillionSend extension: expires_in, a new lifetime counted from now.
-      # On a shared-domain inbox a new from_name is reviewed first (503 while that review is
-      # unavailable). Returns the full inbox.
+      # Its name or from_name; BillionSend extensions: expires_in, a new lifetime counted from now,
+      # signature, added to everything the inbox sends, and deactivate_at, which stops the inbox
+      # taking and sending mail without deleting it. On a shared-domain inbox a new from_name is
+      # reviewed first (503 while that review is unavailable). Returns the full inbox.
       #
       # +PATCH /inboxes/{inbox_id}+
       #
@@ -2826,9 +3460,15 @@ module BillionSend
       # Get agent settings.
       #
       # The instructions, tone and allowed actions saved for this inbox's agent; empty until a first
-      # update. BillionSend stores these settings and runs no agent of its own: your own agent reads
-      # them (an inbox-scoped key can read its inbox's) and acts on the inbox through the API or
-      # MCP.
+      # update. With actions switched on, the inbox's built-in agent reads each message delivered
+      # into it (not spam, not held, not marked suspicious) and, under these instructions and tone,
+      # does only those actions: draft a reply or a forward, put existing labels on the thread, give
+      # it to a team member, or file it under spam, archive or trash. It never sends: a draft waits
+      # for a person or your own agent, which can also read these settings (an inbox-scoped key can
+      # read its inbox's). A forward draft goes only to team members, owner addresses or addresses
+      # written in the instructions. Turns are capped per inbox and per team each UTC day by plan;
+      # past a cap the message stays as it arrived. Every action is in the inbox activity as the
+      # agent, and a webhook it causes carries `source: agent`.
       #
       # +GET /inboxes/{inbox_id}/agent+
       #
@@ -2846,9 +3486,16 @@ module BillionSend
       #
       # Saves the instructions, tone and allowed actions of this inbox's agent. Send at least one
       # field; a field left out keeps its value, `null` clears instructions or tone, and `actions`
-      # replaces the list. BillionSend stores these settings and runs no agent of its own: your own
-      # agent reads them (an inbox-scoped key can read its inbox's) and acts on the inbox through
-      # the API or MCP. Needs a developer role; an inbox-scoped key cannot change them.
+      # replaces the list. With actions switched on, the inbox's built-in agent reads each message
+      # delivered into it (not spam, not held, not marked suspicious) and, under these instructions
+      # and tone, does only those actions: draft a reply or a forward, put existing labels on the
+      # thread, give it to a team member, or file it under spam, archive or trash. It never sends: a
+      # draft waits for a person or your own agent, which can also read these settings (an
+      # inbox-scoped key can read its inbox's). A forward draft goes only to team members, owner
+      # addresses or addresses written in the instructions. Turns are capped per inbox and per team
+      # each UTC day by plan; past a cap the message stays as it arrived. Every action is in the
+      # inbox activity as the agent, and a webhook it causes carries `source: agent`. Needs a
+      # developer role; an inbox-scoped key cannot change them.
       #
       # +PATCH /inboxes/{inbox_id}/agent+
       #
@@ -3131,6 +3778,104 @@ module BillionSend
       end
     end
 
+    # Operations on inboxes filters.
+    class InboxesFilters < Base
+      # Set an inbox's receiving filters.
+      #
+      # BillionSend extension: the three filters of what the inbox receives, each one of the
+      # dashboard's choices or null for none: reject mail at or above a spam score, strip
+      # attachments over a size (MB), and how long the raw message is kept (days). Replaces all
+      # three. Needs the owner, admin or developer role.
+      #
+      # +PUT /inboxes/{inbox_id}/filters+
+      #
+      # @return [Hash] the parsed JSON answer
+      def set(inbox_id, params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PUT",
+          "/inboxes/#{Client.encode_path(inbox_id)}/filters",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on inboxes forward addresses.
+    class InboxesForwardAddresses < Base
+      # List forward addresses.
+      #
+      # BillionSend extension: the addresses outside the team the inbox may forward to, confirmed or
+      # waiting for their person's confirmation.
+      #
+      # +GET /inboxes/{inbox_id}/forward-addresses+
+      #
+      # @return [Hash] the parsed JSON answer
+      def list(inbox_id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/inboxes/#{Client.encode_path(inbox_id)}/forward-addresses",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Add a forward address.
+      #
+      # BillionSend extension: adds an address outside the team and emails it a confirmation link.
+      # Nothing is forwarded to it, and forward_to cannot name it, until its person follows the
+      # link; following it adds the address to forward_to. An inbox holds up to 5; a team adds up to
+      # 20 an hour. Every copy forwarded counts as a sent email in the team's quota. Needs the
+      # owner, admin or developer role, or a full access team key.
+      #
+      # +POST /inboxes/{inbox_id}/forward-addresses+
+      #
+      # @return [Hash] the parsed JSON answer
+      def create(inbox_id, params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/inboxes/#{Client.encode_path(inbox_id)}/forward-addresses",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Send the confirmation email again.
+      #
+      # BillionSend extension: mails the link again to an address still waiting, at most 5 times in
+      # all and 2 minutes apart.
+      #
+      # +POST /inboxes/{inbox_id}/forward-addresses/{address_id}/confirmation+
+      #
+      # @return [Hash] the parsed JSON answer
+      def send_confirmation(inbox_id, address_id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/inboxes/#{Client.encode_path(inbox_id)}/forward-addresses/#{Client.encode_path(address_id)}/confirmation",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Remove a forward address.
+      #
+      # BillionSend extension: also takes it out of the inbox's forward_to, so nothing is forwarded
+      # to it again. Needs the owner, admin or developer role, or a full access team key.
+      #
+      # +DELETE /inboxes/{inbox_id}/forward-addresses/{address_id}+
+      #
+      # @return [Hash] the parsed JSON answer
+      def delete(inbox_id, address_id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "DELETE",
+          "/inboxes/#{Client.encode_path(inbox_id)}/forward-addresses/#{Client.encode_path(address_id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
     # Operations on inboxes labels.
     class InboxesLabels < Base
       # List an inbox's labels.
@@ -3193,6 +3938,44 @@ module BillionSend
         @client.request(
           "DELETE",
           "/inboxes/#{Client.encode_path(inbox_id)}/labels/#{Client.encode_path(label_id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on inboxes messages.
+    class InboxesMessages < Base
+      # Import a message.
+      #
+      # Writes one historic message, sent as the request body in RFC 5322 form (`Content-Type:
+      # message/rfc822`, at most 25 MiB), into the inbox: for moving a mailbox over from another
+      # provider. It is not receiving: the message spends no receiving allowance, is not screened,
+      # judged or forwarded, and announces nothing (no `email.received`, no `inbox.*` event, nothing
+      # on the stream), but it is searchable, threaded and readable over the thread routes and IMAP
+      # like any other message. The plan's message size and storage cap still apply, and a message
+      # older than the team's received-mail retention window is refused, since the next retention
+      # pass would remove it. Sending the same bytes to the same inbox again changes nothing and
+      # answers `duplicate`.
+      #
+      # +POST /inboxes/{inbox_id}/messages/import+
+      #
+      # @return [Hash] the parsed JSON answer
+      def import(
+        inbox_id,
+        message,
+        received_at:,
+        thread_key: nil,
+        read: nil,
+        extra_headers: nil,
+        timeout: nil
+      )
+        @client.request(
+          "POST",
+          "/inboxes/#{Client.encode_path(inbox_id)}/messages/import",
+          query: { "received_at" => received_at, "thread_key" => thread_key, "read" => read },
+          raw: message,
+          content_type: "message/rfc822",
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -3546,6 +4329,24 @@ module BillionSend
           timeout: timeout
         )
       end
+
+      # Assign a thread.
+      #
+      # BillionSend extension: gives the thread to a member of the team (`user_id`, as `GET
+      # /team/members` lists them), or to nobody with `user_id: null`. Any member's team key may.
+      #
+      # +PUT /inboxes/{inbox_id}/threads/{thread_id}/assignee+
+      #
+      # @return [Hash] the parsed JSON answer
+      def assign(inbox_id, thread_id, params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PUT",
+          "/inboxes/#{Client.encode_path(inbox_id)}/threads/#{Client.encode_path(thread_id)}/assignee",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
     end
 
     # Operations on inboxes threads emails.
@@ -3770,6 +4571,29 @@ module BillionSend
       end
     end
 
+    # Operations on inboxes webhook.
+    class InboxesWebhook < Base
+      # Choose the webhook that hears an inbox.
+      #
+      # BillionSend extension: makes one enabled webhook endpoint that takes received-mail events
+      # the one that hears this inbox's new mail, or none with `endpoint_id: null`. An endpoint that
+      # takes every inbox needs no entry and is left alone. Needs the owner, admin or developer
+      # role.
+      #
+      # +PUT /inboxes/{inbox_id}/webhook+
+      #
+      # @return [Hash] the parsed JSON answer
+      def set(inbox_id, params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PUT",
+          "/inboxes/#{Client.encode_path(inbox_id)}/webhook",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
     # Operations on logs.
     class Logs < Base
       # List request logs.
@@ -3822,6 +4646,114 @@ module BillionSend
         @client.request(
           "GET",
           "/logs/#{Client.encode_path(id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on notifications.
+    class Notifications < Base
+      # @return [NotificationsAddresses]
+      def addresses
+        @addresses ||= NotificationsAddresses.new(@client)
+      end
+
+      # @return [NotificationsPreferences]
+      def preferences
+        @preferences ||= NotificationsPreferences.new(@client)
+      end
+
+      # Get notification settings.
+      #
+      # Who hears the team's owner notices (billing, limits, deliverability): the switches of the
+      # person behind the request, the owners, and the extra addresses an owner added.
+      #
+      # +GET /notifications+
+      #
+      # @return [Hash] the parsed JSON answer
+      def get(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/notifications",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on notifications addresses.
+    class NotificationsAddresses < Base
+      # Add an extra notification address.
+      #
+      # Adds an address (up to five per team) to hear the owner notices besides the owners. It gets
+      # a confirmation email and receives nothing until its holder opens the link in it. Owners
+      # only.
+      #
+      # +POST /notifications/addresses+
+      #
+      # @return [Hash] the parsed JSON answer
+      def add(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/notifications/addresses",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Send an address's confirmation again.
+      #
+      # Mails the confirmation link of an unconfirmed address again: a couple of minutes between
+      # sends and five sends per address. Owners only.
+      #
+      # +POST /notifications/addresses/{id}/send-again+
+      #
+      # @return [Hash] the parsed JSON answer
+      def send_again(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/notifications/addresses/#{Client.encode_path(id)}/send-again",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Remove an extra notification address.
+      #
+      # Stops sending the owner notices to an extra address. Owners only. Add one with `POST
+      # /notifications/addresses`: the address must confirm itself through a link only its holder
+      # receives.
+      #
+      # +DELETE /notifications/addresses/{id}+
+      #
+      # @return [Hash] the parsed JSON answer
+      def remove(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "DELETE",
+          "/notifications/addresses/#{Client.encode_path(id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on notifications preferences.
+    class NotificationsPreferences < Base
+      # Switch a notice on or off.
+      #
+      # Sets one switch of the person behind the request (the key's maker, or the signed-in person)
+      # for one channel. It applies to every team that person owns.
+      #
+      # +PUT /notifications/preferences+
+      #
+      # @return [Hash] the parsed JSON answer
+      def set(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PUT",
+          "/notifications/preferences",
+          body: params,
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -4189,8 +5121,192 @@ module BillionSend
       end
     end
 
+    # Operations on team.
+    class Team < Base
+      # @return [TeamInvitations]
+      def invitations
+        @invitations ||= TeamInvitations.new(@client)
+      end
+
+      # @return [TeamMembers]
+      def members
+        @members ||= TeamMembers.new(@client)
+      end
+
+      # Get the team's settings.
+      #
+      # The team's name, time zone and content retention window.
+      #
+      # +GET /team+
+      #
+      # @return [Hash] the parsed JSON answer
+      def get(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/team",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Change the team's settings.
+      #
+      # Renames the team and sets its time zone and content retention window; send any subset.
+      # `time_zone` is an IANA name or null; `data_retention_days` is one of `retention_options` or
+      # null. Needs the owner or admin role.
+      #
+      # +PATCH /team+
+      #
+      # @return [Hash] the parsed JSON answer
+      def update(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PATCH",
+          "/team",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on team invitations.
+    class TeamInvitations < Base
+      # List pending invitations.
+      #
+      # The invitations nobody has accepted yet. The accept link is shown once, when the invitation
+      # is created, never here. Needs the owner or admin role.
+      #
+      # +GET /team/invitations+
+      #
+      # @return [Hash] the parsed JSON answer
+      def list(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/team/invitations",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Invite someone to the team.
+      #
+      # Records an invitation for the address, mails it from BillionSend (the same email the
+      # dashboard sends) and answers with the link that accepts it, shown only here. The link
+      # expires in 72 hours; a team may start a limited number of invitations a day and a limited
+      # number of invitation emails an hour. Disposable addresses are refused. Needs the owner or
+      # admin role.
+      #
+      # +POST /team/invitations+
+      #
+      # @return [Hash] the parsed JSON answer
+      def create(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/team/invitations",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Revoke an invitation.
+      #
+      # Deletes a pending invitation: its link stops working and the address can be invited again.
+      # Needs the owner or admin role.
+      #
+      # +DELETE /team/invitations/{id}+
+      #
+      # @return [Hash] the parsed JSON answer
+      def revoke(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "DELETE",
+          "/team/invitations/#{Client.encode_path(id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Send an invitation again.
+      #
+      # Mails the invitation again and renews its expiry to 72 hours. Throttled: a couple of minutes
+      # between sends, five sends per invitation (past it, revoke and invite again), and the team's
+      # hourly invitation email budget. Needs the owner or admin role.
+      #
+      # +POST /team/invitations/{id}/send-again+
+      #
+      # @return [Hash] the parsed JSON answer
+      def send_again(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/team/invitations/#{Client.encode_path(id)}/send-again",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on team members.
+    class TeamMembers < Base
+      # List team members.
+      #
+      # The people on the team with their roles, oldest member first.
+      #
+      # +GET /team/members+
+      #
+      # @return [Hash] the parsed JSON answer
+      def list(extra_headers: nil, timeout: nil)
+        @client.request(
+          "GET",
+          "/team/members",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Change a member's role.
+      #
+      # Admins manage every role but owner; only owners touch the owner role. The team always keeps
+      # an owner. Needs the owner or admin role.
+      #
+      # +PATCH /team/members/{user_id}+
+      #
+      # @return [Hash] the parsed JSON answer
+      def update(user_id, params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "PATCH",
+          "/team/members/#{Client.encode_path(user_id)}",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Remove a member.
+      #
+      # Takes the person off the team: their keys and grants here stop working, their assigned
+      # threads are released and the invitations they sent that nobody accepted are revoked. Only an
+      # owner removes an owner, and the team always keeps one. Needs the owner or admin role.
+      #
+      # +DELETE /team/members/{user_id}+
+      #
+      # @return [Hash] the parsed JSON answer
+      def remove(user_id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "DELETE",
+          "/team/members/#{Client.encode_path(user_id)}",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
     # Operations on templates.
     class Templates < Base
+      # @return [TemplatesVersions]
+      def versions
+        @versions ||= TemplatesVersions.new(@client)
+      end
+
       # Create a template.
       #
       # +POST /templates+
@@ -4306,6 +5422,27 @@ module BillionSend
         @client.request(
           "POST",
           "/templates/#{Client.encode_path(id)}/duplicate",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+    end
+
+    # Operations on templates versions.
+    class TemplatesVersions < Base
+      # Restore a template's earlier version.
+      #
+      # BillionSend extension. Puts the template's content back to what one of its saved versions
+      # held (name, sender, subject, body, variables). It becomes the template's draft content:
+      # publish it with `POST /templates/{id}/publish` for sends to use it.
+      #
+      # +POST /templates/{id}/versions/{version}/restore+
+      #
+      # @return [Hash] the parsed JSON answer
+      def restore(id, version, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/templates/#{Client.encode_path(id)}/versions/#{Client.encode_path(version)}/restore",
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -4707,6 +5844,24 @@ module BillionSend
         )
       end
 
+      # Send a test event to a webhook.
+      #
+      # BillionSend extension. Posts a signed `email.sent` test event (`test: true`) to the endpoint
+      # now and answers with its outcome; the delivery is recorded like any other. Only ports 443
+      # and 8443; ten test events a minute per team.
+      #
+      # +POST /webhooks/{id}/test+
+      #
+      # @return [Hash] the parsed JSON answer
+      def test(id, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/webhooks/#{Client.encode_path(id)}/test",
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
       # Rotate signing secret.
       #
       # BillionSend extension. Mints a new signing secret (or takes the one in signing_secret) and
@@ -4873,6 +6028,11 @@ module BillionSend
         @automations ||= Automations.new(self)
       end
 
+      # @return [Resources::Billing]
+      def billing
+        @billing ||= Billing.new(self)
+      end
+
       # @return [Resources::Brand]
       def brand
         @brand ||= Brand.new(self)
@@ -4918,6 +6078,11 @@ module BillionSend
         @events ||= Events.new(self)
       end
 
+      # @return [Resources::Exports]
+      def exports
+        @exports ||= Exports.new(self)
+      end
+
       # @return [Resources::Inboxes]
       def inboxes
         @inboxes ||= Inboxes.new(self)
@@ -4926,6 +6091,11 @@ module BillionSend
       # @return [Resources::Logs]
       def logs
         @logs ||= Logs.new(self)
+      end
+
+      # @return [Resources::Notifications]
+      def notifications
+        @notifications ||= Notifications.new(self)
       end
 
       # @return [Resources::OauthGrants]
@@ -4941,6 +6111,11 @@ module BillionSend
       # @return [Resources::Suppressions]
       def suppressions
         @suppressions ||= Suppressions.new(self)
+      end
+
+      # @return [Resources::Team]
+      def team
+        @team ||= Team.new(self)
       end
 
       # @return [Resources::Templates]

@@ -2,7 +2,7 @@
 
 The official Ruby client for the [BillionSend](https://billionsend.com) API: send and receive email, run inboxes for agents and people, manage domains, contacts, broadcasts, templates, webhooks and more.
 
-- Every operation of the API (193), named after the API's own `operationId`s.
+- Every operation of the API (243), named after the API's own `operationId`s.
 - No runtime dependencies: `net/http`, `json` and `openssl` from the standard library.
 - Sends that never go out twice, retries, auto-paging enumerators, live event streams that resume where they stopped, and webhook signature verification.
 
@@ -121,6 +121,14 @@ end
 
 A Hash or Array in any other field (`column_map`, `segments`, `topics`) is sent as JSON. The file name is the one you give, else the file's own, else `file`; the content type follows from the name. An import runs in the background: poll `client.contacts.imports.get(id)` for its `status` and `counts`.
 
+## Importing a message
+
+`client.inboxes.messages.import(inbox, message, received_at: …)` moves one historic message into an inbox. `message` is the RFC 5322 text as a String, or anything that answers `read`; it is sent as `message/rfc822`, as it is, and like an upload it is not repeated after a 5xx or a lost answer. `received_at:` is required; `thread_key:` groups messages into one thread and `read:` marks it read. Sending the same bytes to the same inbox again answers `status: "duplicate"` and changes nothing.
+
+```ruby
+client.inboxes.messages.import("support@acme.dev", File.binread("old-1.eml"), received_at: "2024-05-01T10:00:00Z")
+```
+
 ## Live events
 
 `client.inboxes.events.stream_inbox(inbox_id)` streams one inbox's events and `client.inboxes.events.stream` every inbox event of the team; `types:` narrows them (a name or an array). The stream is an `Enumerable`; iterating yields two kinds of events:
@@ -169,10 +177,10 @@ With Rack or Sinatra, `request.get_header("HTTP_WEBHOOK_ID")` and so on read the
 | `contacts` (`.topics`, `.segments`, `.batch`, `.imports`) | create, list, get, update, delete, preferences_link; `batch.create`, `batch.get`, `batch.remove`; CSV imports |
 | `audiences.contacts` | contacts addressed through an audience |
 | `contact_properties`, `segments` (`.contacts`), `topics` | contact data and grouping |
-| `broadcasts` | create, list, get, update, delete, send, duplicate, cancel, recipients, clicked_links |
-| `automations` (`.runs`) | create, list, get, update, remove, duplicate, stop, validate, simulate, metrics; runs: list, get, cancel |
-| `events` | custom events: create, list, get, update, remove, send |
-| `templates` | create, list, get, update, delete, publish, duplicate |
+| `broadcasts` | create, list, get, update, delete, send, duplicate, cancel, pause, resume, unschedule, test, recipients, clicked_links |
+| `automations` (`.runs`) | create, list, get, update, remove, duplicate, stop, validate, simulate, metrics; runs: list, get, cancel, retry, retry_failed |
+| `events` (`.inbox`) | custom events: create, list, get, update, remove, send; `inbox.replay`, `inbox.replay_dead` |
+| `templates` (`.versions`) | create, list, get, update, delete, publish, duplicate; `versions.restore` |
 | `webhooks` (`.events`, `.events.attempts`) | create, list, get, update, delete, rotate_signing_secret; event history, replay and delivery attempts |
 | `suppressions` (`.batch`) | create, list, get, delete; `batch.add`, `batch.remove`; single addresses and whole domains |
 | `unsubscribes` | list, create |
@@ -181,9 +189,12 @@ With Rack or Sinatra, `request.get_header("HTTP_WEBHOOK_ID")` and so on read the
 | `logs` | API request logs: list, get |
 | `oauth_grants` | connected apps: list, revoke |
 | `inboxes` (`.events`) | create, list, get, update, delete, send; `events.stream`, `events.stream_inbox` |
-| `inboxes.agent`, `.safety`, `.labels`, `.codes`, `.quarantine`, `.drafts` | inbox settings, labels, verification codes, held mail, drafts |
-| `inboxes.threads` (`.labels`, `.emails`) | list, search, get, update, delete; thread labels; messages, reply and forward |
-| `agent` | signup, status, claim_email |
+| `inboxes.agent`, `.safety`, `.labels`, `.codes`, `.quarantine`, `.drafts`, `.filters`, `.webhook`, `.forward_addresses`, `.messages` | inbox settings, labels, verification codes, held mail, drafts, receiving filters, the inbox's webhook, forward addresses, importing historic messages |
+| `inboxes.threads` (`.labels`, `.emails`) | list, search, get, update, delete, assign; thread labels; messages, reply and forward |
+| `agent` (`.billing`) | signup, status, claim_email; the agent's own plan: `billing.get`, `subscribe`, `pay_invoice`, `cancel` |
+| `billing` (`.plans`, `.plan`, `.addons`, `.overage`, `.portal`, `.invoices`, `.subscription`) | the team's plan and invoices: get, plans, change the plan, add-on packs, overage, the customer portal, invoices (`invoices.list_all`), cancel and resume the subscription |
+| `team`, `notifications` | team: get, update, `members`, `invitations`; notification settings: get, `preferences.set`, `addresses` |
+| `exports` | create, get |
 
 A few resources have a method named `send` (`emails.send`, `events.send`, `inboxes.send`, `broadcasts.send`), as their `operationId`s say; it hides `Object#send` on those objects, so reach other methods of a resource dynamically with `public_send` or `__send__`.
 

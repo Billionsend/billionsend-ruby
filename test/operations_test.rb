@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "stringio"
 
 # Each operation added after 0.1.0, called with its arguments: the path (so
 # path parameters are in order), the query and the body that reach the API.
@@ -124,6 +125,7 @@ class OperationsTest < Minitest::Test
   PAGED = [
     ["automations.list_all", [], {}, "/automations"],
     ["automations.runs.list_all", [A], {}, "/automations/{id}/runs"],
+    ["billing.invoices.list_all", [], {}, "/billing/invoices"],
     ["broadcast_groups.list_all", [], {}, "/broadcast-groups"],
     ["broadcasts.recipients_all", [A], { type: "sent" }, "/broadcasts/{id}/recipients"],
     ["broadcasts.clicked_links_all", [A], {}, "/broadcasts/{id}/clicked-links"],
@@ -151,5 +153,35 @@ class OperationsTest < Minitest::Test
       assert_equal [first["data"].last["id"]], mock.calls.last.query["after"]
       kwargs.each { |key, value| assert_equal [value], mock.calls.last.query[key.to_s] }
     end
+  end
+
+  MESSAGE = "From: ana@example.com\r\nSubject: Hi\r\n\r\nHello\r\n"
+  IMPORT = "/inboxes/{inbox_id}/messages/import"
+
+  def test_a_message_is_imported_as_the_bytes_it_is
+    client.inboxes.messages.import("support@acme.dev", MESSAGE, received_at: "2024-05-01T10:00:00Z",
+                                                                  thread_key: "thr-1", read: true)
+    call = mock.calls.last
+    assert_equal "POST", call.request.method
+    assert_equal "message/rfc822", call.header("content-type")
+    assert_equal MESSAGE, call.request.body
+    assert_equal({ "received_at" => ["2024-05-01T10:00:00Z"], "thread_key" => ["thr-1"], "read" => ["true"] },
+                 call.query)
+  end
+
+  def test_a_message_is_read_from_an_io_and_not_repeated_after_a_5xx
+    mock.error("POST", IMPORT, 503, "unavailable", "Try later")
+    assert_raises(BillionSend::APIError) do
+      client.inboxes.messages.import("i1", StringIO.new(MESSAGE), received_at: "2024-05-01T10:00:00Z")
+    end
+    assert_equal 1, mock.calls.size
+    assert_equal MESSAGE, mock.calls.last.request.body
+    assert_empty sleeps
+  end
+
+  def test_a_forward_only_list_has_no_before
+    refute_includes BillionSend::Resources::BillingInvoices.instance_method(:list).parameters.map(&:last), :before
+    assert_equal 1, BillionSend::Resources::BillingInvoices.instance_method(:list_all).parameters
+                                                           .count { |_, name| name == :after }
   end
 end

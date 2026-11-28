@@ -22,7 +22,7 @@ OUT = File.join(ROOT, "lib", "billionsend", "resources.rb")
 
 HTTP_METHODS = %w[get put post patch delete].freeze
 IDEMPOTENCY_KEY_HEADER = "idempotency-key"
-BODY_MEDIA = %w[application/json multipart/form-data].freeze
+BODY_MEDIA = %w[application/json multipart/form-data message/rfc822].freeze
 # Header parameters -> keyword argument names.
 HEADER_KWARGS = { "x-batch-validation" => "batch_validation" }.freeze
 RESERVED = %w[params extra_headers timeout idempotency_key max_reconnects].freeze
@@ -36,7 +36,7 @@ WIDTH = 100
 Param = Struct.new(:name, :rb, :where, :required, keyword_init: true)
 Operation = Struct.new(:method, :path, :resource, :name, :summary, :description, :path_params,
                        :query_params, :header_params, :body, :body_required, :body_omit_when_none,
-                       :files, :stream, :idempotency_key, :paginated, :auth, keyword_init: true)
+                       :files, :raw, :stream, :idempotency_key, :paginated, :backward, :auth, keyword_init: true)
 
 def snake(text)
   text.gsub(/([a-z0-9])([A-Z])/, '\1_\2').gsub(/[^0-9a-zA-Z]+/, "_").gsub(/\A_+|_+\z/, "").downcase
@@ -113,12 +113,14 @@ def build_operations(spec)
       abort "#{op["operationId"]}: no way to send #{media}" unless BODY_MEDIA.include?(media)
 
       resolved = resolve(spec, content.fetch("schema"))
+      # A message/rfc822 body is the caller's bytes, sent as they are.
+      o.raw = media if resolved["format"] == "binary"
       if media == "multipart/form-data"
         o.files = resolved.fetch("properties").select { |_, p| resolve(spec, p)["format"] == "binary" }.keys
       end
       o.body = true
       o.body_required = body["required"] == true || !resolved.fetch("required", []).empty? ||
-                        types_of(resolved).include?("array")
+                        types_of(resolved).include?("array") || !o.raw.nil?
       o.body_omit_when_none = body["required"] == false
     end
 
@@ -128,11 +130,12 @@ def build_operations(spec)
     else
       names = o.query_params.map(&:name)
       json = success.filter_map { |_, r| r.dig("content", "application/json", "schema") }
-      if names.include?("after") && names.include?("before") && json.size == 1
+      if names.include?("after") && json.size == 1
         page = resolve(spec, json.first)
         props = page.fetch("properties", {})
         items = resolve(spec, props.dig("data", "items") || {})
         o.paginated = props.key?("has_more") && has_id?(spec, items)
+        o.backward = names.include?("before")
       end
     end
     o
@@ -171,7 +174,7 @@ end
 def signature(op, paginator: false)
   args = op.path_params.map(&:rb)
   if op.body && !paginator
-    args << (op.body_required ? "params" : "params = nil")
+    args << (op.raw ? "message" : op.body_required ? "params" : "params = nil")
   end
   op.query_params.each { |p| args << (p.required ? "#{p.rb}:" : "#{p.rb}: nil") }
   op.header_params.each { |p| args << (p.required ? "#{p.rb}:" : "#{p.rb}: nil") }
@@ -235,7 +238,9 @@ def method_lines(op)
     lines << "        )"
   else
     call = [op.method.inspect, path_expr(op), *call_args(op, "          ")]
-    if op.files
+    if op.raw
+      call << "raw: message" << "content_type: #{op.raw.inspect}"
+    elsif op.files
       call << "form: params" << "files: %w[#{op.files.join(" ")}]"
     elsif op.body
       call << (op.body_required || op.body_omit_when_none ? "body: params" : "body: params.nil? ? {} : params")
@@ -254,14 +259,15 @@ end
 
 def paginator_lines(op)
   sig = signature(op, paginator: true)
-  lines = comment("Every item of +#{op.name}+, as an Enumerator that fetches pages as it goes. Walks in the " \
-                  "list's own order, from +after+ (or the first page) on; pass +before+ instead to walk " \
-                  "the other way.", "      ")
+  walk = "Every item of +#{op.name}+, as an Enumerator that fetches pages as it goes. Walks in the " \
+         "list's own order, from +after+ (or the first page) on"
+  walk += op.backward ? "; pass +before+ instead to walk the other way." : "."
+  lines = comment(walk, "      ")
   lines << "      #"
   lines << "      # @return [Enumerator<Hash>]"
   lines.concat(def_lines("      ", "#{op.name}_all", sig))
   after = op.query_params.find { |p| p.name == "after" }.rb
-  before = op.query_params.find { |p| p.name == "before" }.rb
+  before = op.backward ? op.query_params.find { |p| p.name == "before" }.rb : "nil"
   lines << "        Pagination.each_item(after: #{after}, before: #{before}) do |page_after, page_before|"
   call = [op.method.inspect, path_expr(op),
           *call_args(op, "            ", after: "page_after", before: "page_before"),
