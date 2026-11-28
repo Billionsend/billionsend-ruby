@@ -179,6 +179,18 @@ class OperationsTest < Minitest::Test
     assert_empty sleeps
   end
 
+  def test_domain_verify_and_forge_enable_take_an_optional_body
+    client.domains.verify(A)
+    client.domains.verify(A, { scope: ["forge"] })
+    client.domains.forge.enable(A)
+    client.domains.forge.enable(A, { custom_return_path: "bounces" })
+    bodies = mock.calls.map(&:body)
+    assert_equal [nil, { "scope" => ["forge"] }, nil, { "custom_return_path" => "bounces" }], bodies
+    assert_nil mock.calls.first.header("content-type")
+    assert_equal ["/domains/#{A}/verify", "/domains/#{A}/verify", "/domains/#{A}/forge", "/domains/#{A}/forge"],
+                 mock.calls.map { |c| URI(c.request.url).path.delete_prefix(URI(Contract::BASE_URL).path) }
+  end
+
   def test_a_forward_only_list_has_no_before
     refute_includes BillionSend::Resources::BillingInvoices.instance_method(:list).parameters.map(&:last), :before
     assert_equal 1, BillionSend::Resources::BillingInvoices.instance_method(:list_all).parameters

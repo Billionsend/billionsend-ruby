@@ -2195,10 +2195,11 @@ module BillionSend
       # +POST /domains/{id}/verify+
       #
       # @return [Hash] the parsed JSON answer
-      def verify(id, extra_headers: nil, timeout: nil)
+      def verify(id, params = nil, extra_headers: nil, timeout: nil)
         @client.request(
           "POST",
           "/domains/#{Client.encode_path(id)}/verify",
+          body: params,
           extra_headers: extra_headers,
           timeout: timeout
         )
@@ -2278,10 +2279,11 @@ module BillionSend
       # +POST /domains/{id}/forge+
       #
       # @return [Hash] the parsed JSON answer
-      def enable(id, extra_headers: nil, timeout: nil)
+      def enable(id, params = nil, extra_headers: nil, timeout: nil)
         @client.request(
           "POST",
           "/domains/#{Client.encode_path(id)}/forge",
+          body: params,
           extra_headers: extra_headers,
           timeout: timeout
         )
