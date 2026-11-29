@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-11-29)
 
 The OpenAPI snapshot follows the document the API publishes now (243 operations, up from 193). Every one of them has a method.
 
@@ -10,6 +10,7 @@ The OpenAPI snapshot follows the document the API publishes now (243 operations,
 - `domains.verify(id, params = nil)` and `domains.forge.enable(id, params = nil)` take an optional body (`{ scope: ["forge"] }`, `{ custom_return_path: "bounces" }`).
 - A list with an `after` cursor but no `before` (`billing.invoices.list`) has its `list_all` too; it walks forward only.
 - An inbox answers `signature` and `deactivate_at` and takes both on update; a domain's records answer `routing_policy` and `proxy_status`; an automation run answers `status_reason`; `usage` answers `receiving` and the `by_kind` split of the email counts; a template can be a draft, and its `published_at` may be `nil`; an agent's `status` can be `paid`.
+- The snapshot also follows the API's tax and deep-verification billing: `POST /agent/billing/plan` can answer 422 `tax_location_unknown`, the estimate of a verification answers `payment_due`, and `POST /verifications` can answer 403 `verification_payment_due`.
 
 ## 0.3.0 (2026-11-28)
 
