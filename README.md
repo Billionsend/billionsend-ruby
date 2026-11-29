@@ -2,7 +2,7 @@
 
 The official Ruby client for the [BillionSend](https://billionsend.com) API: send and receive email, run inboxes for agents and people, manage domains, contacts, broadcasts, templates, webhooks and more.
 
-- Every operation of the API (243), named after the API's own `operationId`s.
+- Every operation of the API (266), named after the API's own `operationId`s.
 - No runtime dependencies: `net/http`, `json` and `openssl` from the standard library.
 - Sends that never go out twice, retries, auto-paging enumerators, live event streams that resume where they stopped, and webhook signature verification.
 
@@ -164,6 +164,62 @@ end
 
 With Rack or Sinatra, `request.get_header("HTTP_WEBHOOK_ID")` and so on read the same headers. `BillionSend.verify_webhook` (also `BillionSend::Webhooks.verify`) checks the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers (Standard Webhooks: HMAC-SHA256 over `id.timestamp.body`), accepts any of several signatures (both secrets sign during a rotation's overlap) and refuses a timestamp more than `tolerance:` seconds (default 300) from now, which bounds replays. It returns the parsed event (`"type"`, `"created_at"`, `"data"`). Parse the body only after verifying: re-serialised JSON does not verify. A secret that is not a `whsec_` secret raises `ArgumentError`.
 
+## An agent that pays from its own wallet
+
+`agent.wallet.topup` needs no API key: the wallet that pays is the account. The first answer is a `402` whose `PAYMENT-REQUIRED` response header is the [x402](https://x402.org) challenge; sign it with your x402 client and repeat the request with the signed payment in the `PAYMENT-SIGNATURE` header. The first top-up of a wallet opens its account and returns its key once; `agent.wallet.get` reads the balance after that.
+
+```ruby
+client = BillionSend::Client.new # no key yet
+begin
+  paid = client.agent.wallet.topup({ amount: 5 }) # whole US dollars: 5, 10, 20 or 50
+rescue BillionSend::Error => e
+  raise unless e.status_code == 402
+
+  signed = sign(e.response.header("payment-required")) # your x402 client
+  paid = client.agent.wallet.topup({ amount: 5 }, extra_headers: { "PAYMENT-SIGNATURE" => signed })
+end
+
+agent = BillionSend::Client.new(api_key: paid["api_key"]) # returned once, by the wallet's first top-up
+puts agent.agent.wallet.get["balance_micros"]
+```
+
+## Pods
+
+A platform that gives its own customers email creates one pod per customer: its inboxes, domains, webhooks and keys are isolated from every other pod's. `client_id` is your id for the tenant, and a repeat create with it answers the live pod.
+
+```ruby
+pod = client.pods.create({ name: "Acme Inc.", client_id: "customer_12345" })
+key = client.api_keys.create({ name: "acme", pod_id: pod["id"] }) # reaches only this pod
+inbox = client.inboxes.create({ username: "support", pod_id: pod["id"] })
+usage = client.pods.usage.get("customer_12345") # a pod is read by its id or its client_id
+```
+
+## Calendar, AI editor and semantic search
+
+Every inbox has a calendar: invitations that arrive by mail land in it and events you create can invite attendees. A write takes the etag you read as `if_match:` and the API answers `412` when the resource changed since. `templates.ai.draft` drafts a template from a prompt or a page and `templates.ai.review` checks one before it is sent. Thread search takes `mode:`, `"text"` (the default), `"semantic"` or `"hybrid"`, the last two on an inbox with `semantic_search` switched on.
+
+```ruby
+event = client.inboxes.calendar.create_event("support@acme.dev", {
+  title: "Onboarding call",
+  start: "2026-12-10T15:00:00",
+  end: "2026-12-10T15:30:00",
+  timezone: "Europe/Paris",
+  attendees: [{ email: "ana@example.com" }]
+})
+agenda = client.inboxes.calendar.get_agenda("support@acme.dev",
+                                            after: "2026-12-10T00:00:00Z", before: "2026-12-17T00:00:00Z")
+client.inboxes.calendar.respond_to_event("support@acme.dev", event["event_id"], { status: "accepted" },
+                                         if_match: event["etag"])
+
+draft = client.templates.ai.draft({ prompt: "A welcome email for new customers of a bike shop" })
+review = client.templates.ai.review({ subject: "Welcome", html: "<p>Hi {{{FIRST_NAME}}}</p>" })
+found = client.inboxes.threads.search("support@acme.dev", query: "refund for a late parcel", mode: "hybrid")
+```
+
+## Testing
+
+`delivered@test.billionsend.com`, `bounced@test.billionsend.com`, `complained@test.billionsend.com` and `delayed@test.billionsend.com` answer the way a real mailbox would without sending anything, so your code and webhooks can be tested with no risk to your reputation (add `+label` to tell tests apart).
+
 ## Resources
 
 | Method | Covers |
@@ -180,7 +236,7 @@ With Rack or Sinatra, `request.get_header("HTTP_WEBHOOK_ID")` and so on read the
 | `broadcasts` | create, list, get, update, delete, send, duplicate, cancel, pause, resume, unschedule, test, recipients, clicked_links |
 | `automations` (`.runs`) | create, list, get, update, remove, duplicate, stop, validate, simulate, metrics; runs: list, get, cancel, retry, retry_failed |
 | `events` (`.inbox`) | custom events: create, list, get, update, remove, send; `inbox.replay`, `inbox.replay_dead` |
-| `templates` (`.versions`) | create, list, get, update, delete, publish, duplicate; `versions.restore` |
+| `templates` (`.versions`, `.ai`) | create, list, get, update, delete, publish, duplicate; `versions.restore`; `ai.draft`, `ai.review` |
 | `webhooks` (`.events`, `.events.attempts`) | create, list, get, update, delete, rotate_signing_secret; event history, replay and delivery attempts |
 | `suppressions` (`.batch`) | create, list, get, delete; `batch.add`, `batch.remove`; single addresses and whole domains |
 | `unsubscribes` | list, create |
@@ -191,10 +247,12 @@ With Rack or Sinatra, `request.get_header("HTTP_WEBHOOK_ID")` and so on read the
 | `inboxes` (`.events`) | create, list, get, update, delete, send; `events.stream`, `events.stream_inbox` |
 | `inboxes.agent`, `.safety`, `.labels`, `.codes`, `.quarantine`, `.drafts`, `.filters`, `.webhook`, `.forward_addresses`, `.messages` | inbox settings, labels, verification codes, held mail, drafts, receiving filters, the inbox's webhook, forward addresses, importing historic messages |
 | `inboxes.threads` (`.labels`, `.emails`) | list, search, get, update, delete, assign; thread labels; messages, reply and forward |
-| `agent` (`.billing`) | signup, status, claim_email; the agent's own plan: `billing.get`, `subscribe`, `pay_invoice`, `cancel` |
+| `agent` (`.billing`, `.wallet`) | signup, status, claim_email; the agent's own plan: `billing.get`, `subscribe`, `pay_invoice`, `cancel`; its prepaid balance: `wallet.get`, `wallet.topup` (no API key; pays with x402) |
 | `billing` (`.plans`, `.plan`, `.addons`, `.overage`, `.portal`, `.invoices`, `.subscription`) | the team's plan and invoices: get, plans, change the plan, add-on packs, overage, the customer portal, invoices (`invoices.list_all`), cancel and resume the subscription |
 | `team`, `notifications` | team: get, update, `members`, `invitations`; notification settings: get, `preferences.set`, `addresses` |
 | `exports` | create, get |
+| `pods` (`.usage`) | create, list (and `list_all`, filtered by `client_id`), get, update, delete; `usage.get` |
+| `inboxes.identity`, `inboxes.calendar` | an inbox signing in to another app: `identity.get`, `update`, `authorize`; the inbox's calendar: `get`, `update`, `list_events`, `create_event`, `get_agenda`, `get_event`, `update_event`, `delete_event`, `list_event_instances`, `respond_to_event` (writes take `if_match:`) |
 
 A few resources have a method named `send` (`emails.send`, `events.send`, `inboxes.send`, `broadcasts.send`), as their `operationId`s say; it hides `Object#send` on those objects, so reach other methods of a resource dynamically with `public_send` or `__send__`.
 
