@@ -1,14 +1,20 @@
 # Changelog
 
+## 0.6.0 (2026-12-01)
+
+The OpenAPI snapshot follows the document the API now publishes (264 operations, down from 266).
+
+- Removed `agent.wallet` (`get`, `topup`): the API no longer publishes those two operations. An agent pays for its plan with `agent.billing.subscribe` and `agent.billing.pay_invoice`.
+
 ## 0.5.0 (2026-11-29)
 
 The OpenAPI snapshot follows the document the API publishes now (266 operations, up from 243). Every one of them has a method.
 
 - New resource `pods` for tenants of a platform: `create`, `list` (and `list_all`, filtered by `client_id`), `get`, `update`, `delete` and `usage.get`. `pod_id` goes in the create requests of domains, claims, API keys, webhooks and inboxes, and in the params of their lists; those objects answer `pod_id`; `deliverability.get` answers `pods`.
-- New `agent.wallet` (`get`, `topup`) for an account a crypto wallet opened. `topup` takes no API key; the first answer is a 402 whose `PAYMENT-REQUIRED` header (`error.response.header("payment-required")`) is the x402 challenge, and the signed payment goes back as `extra_headers: { "PAYMENT-SIGNATURE" => signed }`.
+- New `agent.wallet` (`get`, `topup`).
 - New `templates.ai` (`draft`, `review`), `inboxes.calendar` (`get`, `update`, `list_events`, `create_event`, `get_agenda`, `get_event`, `update_event`, `delete_event`, `list_event_instances`, `respond_to_event`; the writes take `if_match:`, sent as `If-Match`) and `inboxes.identity` (`get`, `update`, `authorize`).
 - `inboxes.threads.search` takes `mode:` (`"text"`, `"semantic"`, `"hybrid"`); an inbox and `UpdateInboxRequest` carry `semantic_search`.
-- README: sections for the wallet, pods, the calendar, the AI editor and semantic search, and the test addresses.
+- README: sections for pods, the calendar, the AI editor and semantic search, and the test addresses.
 
 ## 0.4.0 (2026-11-29)
 
