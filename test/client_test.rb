@@ -45,6 +45,8 @@ class ClientTest < Minitest::Test
       c = BillionSend::Client.new(base_url: Contract::BASE_URL, transport: mock)
       c.agent.signup({ "human_email" => "owner@example.com", "name" => "Support agent" })
       assert_nil mock.calls.last.header("authorization")
+      c.agent.verify({ "id" => "00000000-0000-4000-8000-000000000001", "code" => "123456" })
+      assert_nil mock.calls.last.header("authorization")
     end
   end
 

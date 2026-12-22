@@ -128,7 +128,9 @@ module Contract
     when "string"
       return FORMATS[s["format"]] if FORMATS.key?(s["format"])
 
-      "value".ljust(s.fetch("minLength", 0).to_i, "x")[0, s.fetch("maxLength", 10_000)]
+      text = "value"
+      text = "123456" if s["pattern"] && !Regexp.new(s["pattern"]).match?(text) # the signup code
+      text.ljust(s.fetch("minLength", 0).to_i, "x")[0, s.fetch("maxLength", 10_000)]
     when "integer" then s.fetch("minimum", s.fetch("maximum", 1) >= 1 ? 1 : 0).to_i
     when "number" then s.fetch("minimum", 1).to_f
     when "boolean" then false

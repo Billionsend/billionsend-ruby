@@ -25,14 +25,11 @@ module BillionSend
 
       # Sign up as an agent.
       #
-      # BillionSend extension, no API key needed. Creates an account for an agent without a person
-      # present: a team named after the agent, one inbox on the shared domain (no DNS) and an
-      # inbox-scoped key for it, so the agent can receive mail at once. The account is
-      # **unclaimed**: it only receives, and every send answers 403 `team_unclaimed`. A claim link
-      # goes to `human_email`; the person opens it, signs in and claims the account, which becomes
-      # theirs on the Free plan (the key keeps working, as an inbox-scoped key under their team). An
-      # account nobody claims deletes itself 7 days after signup. Limits: 3 signups per client
-      # address per hour, 100 per hour in all, 3 per `human_email` per day.
+      # BillionSend extension, no API key needed. The first of two steps: it checks `human_email`
+      # and sends it a six-digit code. No account, inbox or key exists until `POST
+      # /agent/signup/verify` is given that code, which works for 10 minutes. Limits: 3 signups per
+      # client address per hour, 100 per hour in all, 3 per `human_email` per day, and 10 per email
+      # domain per day (public providers aside).
       #
       # +POST /agent/signup+
       #
@@ -41,6 +38,31 @@ module BillionSend
         @client.request(
           "POST",
           "/agent/signup",
+          body: params,
+          auth: false,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Finish an agent signup.
+      #
+      # BillionSend extension, no API key needed. Takes the code mailed to `human_email` and creates
+      # the account: a team named after the agent, one inbox on the shared domain (no DNS) and an
+      # inbox-scoped key for it. The account is **unclaimed**: it only receives, and every send
+      # answers 403 `team_unclaimed`. A claim link goes to `human_email`; the person opens it, signs
+      # in and claims the account, which becomes theirs on the Free plan (the key keeps working, as
+      # an inbox-scoped key under their team). An account nobody claims deletes itself 7 days after
+      # signup. A signup takes 5 tries in all; at most 3 unclaimed accounts wait on one email domain
+      # at once (public providers aside).
+      #
+      # +POST /agent/signup/verify+
+      #
+      # @return [Hash] the parsed JSON answer
+      def verify(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/agent/signup/verify",
           body: params,
           auth: false,
           extra_headers: extra_headers,
@@ -1383,6 +1405,27 @@ module BillionSend
         @client.request(
           "POST",
           "/broadcasts/#{Client.encode_path(id)}/send",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Estimate a broadcast's send.
+      #
+      # BillionSend extension. Runs every check sending runs and asks the send planner when this
+      # draft would finish if sent now (or at `scheduled_at`), and changes nothing: the answer is
+      # what `POST /broadcasts/{id}/send` would answer, with the same `finishes_at` and `warning`,
+      # and the same refusals (403 sending paused, 422 too large or invalid). `finishes_at` is null
+      # when no estimate can be made.
+      #
+      # +POST /broadcasts/{id}/estimate+
+      #
+      # @return [Hash] the parsed JSON answer
+      def estimate(id, params = nil, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/broadcasts/#{Client.encode_path(id)}/estimate",
           body: params,
           extra_headers: extra_headers,
           timeout: timeout
@@ -6200,6 +6243,27 @@ module BillionSend
         @client.request(
           "POST",
           "/unsubscribes",
+          body: params,
+          extra_headers: extra_headers,
+          timeout: timeout
+        )
+      end
+
+      # Send a domain resubscribe confirmation email.
+      #
+      # Sends a confirmation email from the specified domain when the address has a domain-level
+      # opt-out on it. The email carries a signed link to the domain's hosted unsubscribe page,
+      # where only the recipient can press Resubscribe to remove that domain's opt-out row.
+      # Team-wide opt-outs, hard bounces, complaints and cross-team suppressions are never bypassed.
+      # At most one confirmation email is sent per address and domain every 24 hours.
+      #
+      # +POST /unsubscribes/resubscribe+
+      #
+      # @return [Hash] the parsed JSON answer
+      def resubscribe(params, extra_headers: nil, timeout: nil)
+        @client.request(
+          "POST",
+          "/unsubscribes/resubscribe",
           body: params,
           extra_headers: extra_headers,
           timeout: timeout

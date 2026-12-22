@@ -2,7 +2,7 @@
 
 The official Ruby client for the [BillionSend](https://billionsend.com) API: send and receive email, run inboxes for agents and people, manage domains, contacts, broadcasts, templates, webhooks and more.
 
-- Every operation of the API (264), named after the API's own `operationId`s.
+- Every operation of the API (267), named after the API's own `operationId`s.
 - No runtime dependencies: `net/http`, `json` and `openssl` from the standard library.
 - Sends that never go out twice, retries, auto-paging enumerators, live event streams that resume where they stopped, and webhook signature verification.
 
@@ -46,12 +46,15 @@ The request body is a `Hash` in braces, with symbol or string keys: the braces m
 
 Pass an API key (`bs_…`) as `api_key:` or set `BILLIONSEND_API_KEY`. Keys are made in the dashboard or with `client.api_keys.create`. A key scoped to one inbox can only reach that inbox.
 
-An agent can also create its own account, the one call that needs no key:
+An agent can also create its own account, in the two calls that need no key. `agent.signup` mails a six-digit code to the person behind the agent, and `agent.verify` takes that code (it works for 10 minutes) and answers with the new key and inbox:
 
 ```ruby
 signup = BillionSend::Client.new.agent.signup({ human_email: "owner@example.com", name: "Scout" })
-client = BillionSend::Client.new(api_key: signup["api_key"])
-puts signup["inbox"]["email_address"], client.agent.status["status"]
+
+code = "123456" # the code mailed to owner@example.com
+account = BillionSend::Client.new.agent.verify({ id: signup["id"], code: code })
+client = BillionSend::Client.new(api_key: account["api_key"])
+puts account["inbox"]["email_address"], client.agent.status["status"]
 ```
 
 ## Sending once
@@ -228,7 +231,7 @@ found = client.inboxes.threads.search("support@acme.dev", query: "refund for a l
 | `inboxes` (`.events`) | create, list, get, update, delete, send; `events.stream`, `events.stream_inbox` |
 | `inboxes.agent`, `.safety`, `.labels`, `.codes`, `.quarantine`, `.drafts`, `.filters`, `.webhook`, `.forward_addresses`, `.messages` | inbox settings, labels, verification codes, held mail, drafts, receiving filters, the inbox's webhook, forward addresses, importing historic messages |
 | `inboxes.threads` (`.labels`, `.emails`) | list, search, get, update, delete, assign; thread labels; messages, reply and forward |
-| `agent` (`.billing`) | signup, status, claim_email; the agent's own plan: `billing.get`, `subscribe`, `pay_invoice`, `cancel` |
+| `agent` (`.billing`) | signup, verify, status, claim_email; the agent's own plan: `billing.get`, `subscribe`, `pay_invoice`, `cancel` |
 | `billing` (`.plans`, `.plan`, `.addons`, `.overage`, `.portal`, `.invoices`, `.subscription`) | the team's plan and invoices: get, plans, change the plan, add-on packs, overage, the customer portal, invoices (`invoices.list_all`), cancel and resume the subscription |
 | `team`, `notifications` | team: get, update, `members`, `invitations`; notification settings: get, `preferences.set`, `addresses` |
 | `exports` | create, get |
@@ -292,7 +295,7 @@ A 429 is retried for every request: the API answers it before it writes anything
 
 | Argument | Environment | Default |
 | --- | --- | --- |
-| `api_key:` | `BILLIONSEND_API_KEY` | none; surrounding whitespace is dropped (only `agent.signup` works without one; any other call raises `AuthenticationError`, `missing_api_key`) |
+| `api_key:` | `BILLIONSEND_API_KEY` | none; surrounding whitespace is dropped (only `agent.signup` and `agent.verify` work without one; any other call raises `AuthenticationError`, `missing_api_key`) |
 | `base_url:` | `BILLIONSEND_BASE_URL` | `https://api.billionsend.com` |
 | `timeout:` | | `60` seconds per attempt (an event stream waits at least 60 s for each read) |
 | `max_retries:` | | `2` |

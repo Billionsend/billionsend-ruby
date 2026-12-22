@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 (2026-12-22)
+
+The OpenAPI snapshot follows the published document (267 operations, up from 264).
+
+- Agent sign-up takes two steps. `agent.signup` now answers `202` with the pending signup (`status` `verification_required`, `id`, `email`, `expires_at`): it mails a six-digit code to `human_email` and no longer returns an inbox or an API key.
+- New `agent.verify` (`POST /agent/signup/verify`, no API key): takes the pending signup's `id`, the `code` and an optional `username`, creates the account and answers with the inbox and the API key.
+- New `unsubscribes.resubscribe` (`POST /unsubscribes/resubscribe`): sends a confirmation email from a domain the address opted out of; only the recipient pressing Resubscribe removes the opt-out.
+- New `broadcasts.estimate` (`POST /broadcasts/{id}/estimate`): runs every pre-send check and estimates when a draft broadcast would finish, without sending.
+
 ## 0.6.0 (2026-12-01)
 
 The OpenAPI snapshot follows the document the API now publishes (264 operations, down from 266).
