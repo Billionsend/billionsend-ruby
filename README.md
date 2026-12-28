@@ -46,7 +46,7 @@ The request body is a `Hash` in braces, with symbol or string keys: the braces m
 
 Pass an API key (`bs_…`) as `api_key:` or set `BILLIONSEND_API_KEY`. Keys are made in the dashboard or with `client.api_keys.create`. A key scoped to one inbox can only reach that inbox.
 
-An agent can also create its own account, in the two calls that need no key. `agent.signup` mails a six-digit code to the person behind the agent, and `agent.verify` takes that code (it works for 10 minutes) and answers with the new key and inbox:
+An agent can also create its own account, in the two calls that need no key. `agent.signup` mails a six-digit code to the person behind the agent, and `agent.verify` takes that code (it works for 10 minutes) and answers with the new key and inbox. The person must be a member of a team on a paid plan, by the address they sign in with; any other address answers `403 paid_plan_required`:
 
 ```ruby
 signup = BillionSend::Client.new.agent.signup({ human_email: "owner@example.com", name: "Scout" })
